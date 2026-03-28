@@ -1,0 +1,77 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cloak-cli"
+version = "0.1.0"
+description = "Universal Adversarial Watermarking for the AI Era"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.11"
+authors = [{name = "Cloak Contributors"}]
+keywords = ["adversarial", "watermarking", "ai", "privacy", "cli"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+]
+
+dependencies = [
+    "typer>=0.9",
+    "rich>=13.0",
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "soundfile>=0.12",
+    "torch>=2.0",
+    "torchaudio>=2.0",
+    "openai-whisper>=20231117",
+    "pesq>=0.0.4",
+    "sentence-transformers>=2.2",
+]
+
+[project.optional-dependencies]
+llm = ["llama-cpp-python>=0.2"]
+test = [
+    "pytest>=7.0",
+    "pytest-cov>=4.0",
+    "hypothesis>=6.0",
+]
+test-slow = [
+    "chromadb>=0.4",
+    "scikit-learn>=1.3",
+]
+dev = [
+    "cloak-cli[test]",
+    "cloak-cli[llm]",
+    "ruff>=0.1",
+]
+
+[project.scripts]
+cloak = "cloak.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["cloak*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "slow: marks tests that require model downloads (deselect with '-m \"not slow\"')",
+]
+addopts = "-v --tb=short"
+
+[tool.coverage.run]
+source = ["cloak"]
+omit = ["tests/*"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
