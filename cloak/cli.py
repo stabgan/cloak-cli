@@ -13,8 +13,10 @@ from rich.progress import Progress
 from cloak.exceptions import CloakError
 from cloak.models import (
     AUDIO_STRENGTH_PROFILES,
+    IMAGE_STRENGTH_PROFILES,
     TABULAR_STRENGTH_PROFILES,
     TEXT_STRENGTH_PROFILES,
+    VIDEO_STRENGTH_PROFILES,
     CloakResult,
     Modality,
     Strength,
@@ -184,6 +186,94 @@ def _cloak_tabular(
     )
 
 
+def _cloak_image(
+    file: Path,
+    strength: Strength,
+    seed: int | None,
+    inplace: bool,
+    output: Path | None,
+    *,
+    engine=None,
+) -> CloakResult:
+    """Cloak a single image file."""
+    from cloak.image.engine import ImageEngine
+    from cloak.io import atomic_write, load_image, save_image
+
+    config = IMAGE_STRENGTH_PROFILES[strength]
+    if engine is None:
+        engine = ImageEngine(config)
+
+    image_tensor = load_image(file)
+
+    t0 = time.monotonic()
+    cloaked, metrics = engine.cloak(image_tensor)
+    elapsed = time.monotonic() - t0
+
+    if output:
+        out_path = output
+    elif inplace:
+        out_path = file
+    else:
+        out_path = _default_output_path(file)
+
+    if inplace:
+        atomic_write(lambda p: save_image(cloaked, p), file)
+    else:
+        save_image(cloaked, out_path)
+
+    return CloakResult(
+        input_path=file,
+        output_path=out_path,
+        modality="image",
+        strength=strength.value,
+        metrics=metrics,
+        elapsed_seconds=elapsed,
+        success=True,
+    )
+
+
+def _cloak_video(
+    file: Path,
+    strength: Strength,
+    seed: int | None,
+    inplace: bool,
+    output: Path | None,
+    *,
+    engine=None,
+) -> CloakResult:
+    """Cloak a single video file."""
+    from cloak.video.engine import VideoEngine
+
+    config = VIDEO_STRENGTH_PROFILES[strength]
+    if engine is None:
+        engine = VideoEngine(config)
+
+    t0 = time.monotonic()
+    engine_out, metrics = engine.cloak(file)
+    elapsed = time.monotonic() - t0
+
+    if output:
+        out_path = output
+    elif inplace:
+        out_path = file
+    else:
+        out_path = _default_output_path(file)
+
+    # VideoEngine writes to a _cloaked path internally; move if needed
+    if engine_out != out_path:
+        engine_out.replace(out_path)
+
+    return CloakResult(
+        input_path=file,
+        output_path=out_path,
+        modality="video",
+        strength=strength.value,
+        metrics=metrics,
+        elapsed_seconds=elapsed,
+        success=True,
+    )
+
+
 def _print_result(result: CloakResult) -> None:
     """Print a summary of a cloaking result."""
     if result.success:
@@ -230,12 +320,14 @@ def apply(
     audio_engine = None
     text_engine = None
     tabular_engine = None
+    image_engine = None
+    video_engine = None
 
     results: list[CloakResult] = []
     use_progress = len(files) > 1
 
     def _process_file(file: Path) -> CloakResult:
-        nonlocal audio_engine, text_engine, tabular_engine
+        nonlocal audio_engine, text_engine, tabular_engine, image_engine, video_engine
 
         if type == Modality.audio:
             if audio_engine is None:
@@ -257,6 +349,18 @@ def apply(
                     )
                 text_engine = TextEngine(config, seed=effective_seed)
             return _cloak_text(file, strength, method, effective_seed, inplace, output, engine=text_engine)
+
+        elif type == Modality.image:
+            if image_engine is None:
+                from cloak.image.engine import ImageEngine
+                image_engine = ImageEngine(IMAGE_STRENGTH_PROFILES[strength])
+            return _cloak_image(file, strength, effective_seed, inplace, output, engine=image_engine)
+
+        elif type == Modality.video:
+            if video_engine is None:
+                from cloak.video.engine import VideoEngine
+                video_engine = VideoEngine(VIDEO_STRENGTH_PROFILES[strength])
+            return _cloak_video(file, strength, effective_seed, inplace, output, engine=video_engine)
 
         else:  # tabular
             if tabular_engine is None:

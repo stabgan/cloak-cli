@@ -34,3 +34,14 @@ Thumbs.db
 *.pt
 *.bin
 *.gguf
+
+# Credentials and secrets (belt-and-suspenders)
+api_credentials.json
+*credentials*.json
+.env
+.env.*
+*.pem
+*.key
+
+# Kiro specs (workspace-level, not part of source)
+.kiro/

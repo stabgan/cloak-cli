@@ -6,11 +6,14 @@ import pytest
 
 from cloak.models import (
     AUDIO_STRENGTH_PROFILES,
+    IMAGE_STRENGTH_PROFILES,
     TABULAR_STRENGTH_PROFILES,
     TEXT_STRENGTH_PROFILES,
+    VIDEO_STRENGTH_PROFILES,
     AudioConfig,
     AudioMetrics,
     CloakResult,
+    ImageConfig,
     Modality,
     Strength,
     TabularConfig,
@@ -18,6 +21,7 @@ from cloak.models import (
     TextConfig,
     TextMetrics,
     TextMethod,
+    VideoConfig,
 )
 
 
@@ -128,6 +132,159 @@ class TestTabularConfigValidation:
             cfg.validate()
 
 
+def _make_image_config(**overrides) -> ImageConfig:
+    """Helper to build an ImageConfig with sensible defaults, overriding specific fields."""
+    defaults = dict(
+        epsilon=0.01, pgd_iterations=20, pgd_alpha=0.002,
+        clip_model="ViT-B-32", clip_pretrained="openai",
+        max_lpips=0.08, min_ssim=0.95, lpips_lambda=10.0, resize_max=1024,
+    )
+    defaults.update(overrides)
+    return ImageConfig(**defaults)
+
+
+def _make_video_config(
+    image_overrides: dict | None = None,
+    audio_config: AudioConfig | None = None,
+    **overrides,
+) -> VideoConfig:
+    """Helper to build a VideoConfig with sensible defaults."""
+    img_cfg = _make_image_config(**(image_overrides or {}))
+    defaults = dict(
+        image_config=img_cfg,
+        audio_config=audio_config,
+        temporal_warmstart=True,
+        max_frames=None,
+        frame_skip=1,
+    )
+    defaults.update(overrides)
+    return VideoConfig(**defaults)
+
+
+class TestImageConfigValidation:
+    def test_valid_config(self):
+        cfg = IMAGE_STRENGTH_PROFILES[Strength.medium]
+        cfg.validate()  # should not raise
+
+    def test_all_profiles_validate(self):
+        for cfg in IMAGE_STRENGTH_PROFILES.values():
+            cfg.validate()
+
+    def test_epsilon_too_low(self):
+        cfg = _make_image_config(epsilon=0.0001)
+        with pytest.raises(ValueError, match="epsilon"):
+            cfg.validate()
+
+    def test_epsilon_too_high(self):
+        cfg = _make_image_config(epsilon=0.2)
+        with pytest.raises(ValueError, match="epsilon"):
+            cfg.validate()
+
+    def test_epsilon_lower_boundary(self):
+        cfg = _make_image_config(epsilon=0.001)
+        cfg.validate()  # exactly at lower bound
+
+    def test_epsilon_upper_boundary(self):
+        cfg = _make_image_config(epsilon=0.1)
+        cfg.validate()  # exactly at upper bound
+
+    def test_pgd_iterations_zero(self):
+        cfg = _make_image_config(pgd_iterations=0)
+        with pytest.raises(ValueError, match="pgd_iterations"):
+            cfg.validate()
+
+    def test_pgd_iterations_negative(self):
+        cfg = _make_image_config(pgd_iterations=-5)
+        with pytest.raises(ValueError, match="pgd_iterations"):
+            cfg.validate()
+
+    def test_pgd_iterations_one(self):
+        cfg = _make_image_config(pgd_iterations=1)
+        cfg.validate()  # minimum valid value
+
+    def test_max_lpips_zero(self):
+        cfg = _make_image_config(max_lpips=0.0)
+        with pytest.raises(ValueError, match="max_lpips"):
+            cfg.validate()
+
+    def test_max_lpips_negative(self):
+        cfg = _make_image_config(max_lpips=-0.1)
+        with pytest.raises(ValueError, match="max_lpips"):
+            cfg.validate()
+
+    def test_max_lpips_too_high(self):
+        cfg = _make_image_config(max_lpips=0.6)
+        with pytest.raises(ValueError, match="max_lpips"):
+            cfg.validate()
+
+    def test_max_lpips_upper_boundary(self):
+        cfg = _make_image_config(max_lpips=0.5)
+        cfg.validate()  # exactly at upper bound
+
+    def test_min_ssim_too_low(self):
+        cfg = _make_image_config(min_ssim=0.4)
+        with pytest.raises(ValueError, match="min_ssim"):
+            cfg.validate()
+
+    def test_min_ssim_too_high(self):
+        cfg = _make_image_config(min_ssim=1.1)
+        with pytest.raises(ValueError, match="min_ssim"):
+            cfg.validate()
+
+    def test_min_ssim_lower_boundary(self):
+        cfg = _make_image_config(min_ssim=0.5)
+        cfg.validate()  # exactly at lower bound
+
+    def test_min_ssim_upper_boundary(self):
+        cfg = _make_image_config(min_ssim=1.0)
+        cfg.validate()  # exactly at upper bound
+
+
+class TestVideoConfigValidation:
+    def test_valid_config(self):
+        cfg = VIDEO_STRENGTH_PROFILES[Strength.medium]
+        cfg.validate()  # should not raise
+
+    def test_all_profiles_validate(self):
+        for cfg in VIDEO_STRENGTH_PROFILES.values():
+            cfg.validate()
+
+    def test_delegates_to_image_config_validate(self):
+        """VideoConfig.validate() should propagate ImageConfig validation errors."""
+        cfg = _make_video_config(image_overrides={"epsilon": 0.0001})
+        with pytest.raises(ValueError, match="epsilon"):
+            cfg.validate()
+
+    def test_delegates_to_audio_config_validate(self):
+        """VideoConfig.validate() should propagate AudioConfig validation errors."""
+        bad_audio = AudioConfig(
+            epsilon=0.00001, pgd_iterations=10, pgd_alpha=0.0002,
+            whisper_model="tiny", sample_rate=16000,
+            min_pesq=3.5, min_snr_db=35.0, target_segments=False,
+        )
+        cfg = _make_video_config(audio_config=bad_audio)
+        with pytest.raises(ValueError, match="epsilon"):
+            cfg.validate()
+
+    def test_audio_config_none_skips_audio_validation(self):
+        cfg = _make_video_config(audio_config=None)
+        cfg.validate()  # should not raise
+
+    def test_frame_skip_zero(self):
+        cfg = _make_video_config(frame_skip=0)
+        with pytest.raises(ValueError, match="frame_skip"):
+            cfg.validate()
+
+    def test_frame_skip_negative(self):
+        cfg = _make_video_config(frame_skip=-1)
+        with pytest.raises(ValueError, match="frame_skip"):
+            cfg.validate()
+
+    def test_frame_skip_one(self):
+        cfg = _make_video_config(frame_skip=1)
+        cfg.validate()  # minimum valid value
+
+
 # ---------------------------------------------------------------------------
 # Strength profile tests
 # ---------------------------------------------------------------------------
@@ -145,6 +302,14 @@ class TestStrengthProfiles:
         for s in Strength:
             assert s in TABULAR_STRENGTH_PROFILES
 
+    def test_image_profiles_cover_all_strengths(self):
+        for s in Strength:
+            assert s in IMAGE_STRENGTH_PROFILES
+
+    def test_video_profiles_cover_all_strengths(self):
+        for s in Strength:
+            assert s in VIDEO_STRENGTH_PROFILES
+
     def test_audio_epsilon_increases_with_strength(self):
         eps = [AUDIO_STRENGTH_PROFILES[s].epsilon for s in (Strength.low, Strength.medium, Strength.high)]
         assert eps[0] < eps[1] < eps[2]
@@ -157,6 +322,10 @@ class TestStrengthProfiles:
         t = [TABULAR_STRENGTH_PROFILES[s].macro_tolerance for s in (Strength.low, Strength.medium, Strength.high)]
         assert t[0] < t[1] < t[2]
 
+    def test_image_epsilon_increases_with_strength(self):
+        eps = [IMAGE_STRENGTH_PROFILES[s].epsilon for s in (Strength.low, Strength.medium, Strength.high)]
+        assert eps[0] < eps[1] < eps[2]
+
     def test_all_audio_profiles_validate(self):
         for cfg in AUDIO_STRENGTH_PROFILES.values():
             cfg.validate()
@@ -167,6 +336,14 @@ class TestStrengthProfiles:
 
     def test_all_tabular_profiles_validate(self):
         for cfg in TABULAR_STRENGTH_PROFILES.values():
+            cfg.validate()
+
+    def test_all_image_profiles_validate(self):
+        for cfg in IMAGE_STRENGTH_PROFILES.values():
+            cfg.validate()
+
+    def test_all_video_profiles_validate(self):
+        for cfg in VIDEO_STRENGTH_PROFILES.values():
             cfg.validate()
 
 

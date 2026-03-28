@@ -31,6 +31,13 @@ dependencies = [
     "openai-whisper>=20231117",
     "pesq>=0.0.4",
     "sentence-transformers>=2.2",
+    "open-clip-torch>=2.20",
+    "lpips>=0.1",
+    "opencv-python>=4.8",
+    "imageio-ffmpeg>=0.4",
+    "scikit-image>=0.21",
+    "Pillow>=10.0",
+    "httpx>=0.27",
 ]
 
 [project.optional-dependencies]
@@ -61,6 +68,7 @@ include = ["cloak*"]
 testpaths = ["tests"]
 markers = [
     "slow: marks tests that require model downloads (deselect with '-m \"not slow\"')",
+    "effectiveness: marks tests requiring real AI model API access (deselect with '-m \"not effectiveness\"')",
 ]
 addopts = "-v --tb=short"
 

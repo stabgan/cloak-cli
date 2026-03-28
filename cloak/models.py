@@ -16,6 +16,8 @@ class Modality(str, Enum):
     audio = "audio"
     text = "text"
     tabular = "tabular"
+    image = "image"
+    video = "video"
 
 
 class Strength(str, Enum):
@@ -111,6 +113,57 @@ class TabularConfig:
             )
 
 
+@dataclass
+class ImageConfig:
+    """Configuration for the image cloaking engine."""
+    epsilon: float              # L∞ perturbation budget (in [0, 1] scale)
+    pgd_iterations: int
+    pgd_alpha: float
+    clip_model: str             # e.g., "ViT-B-32"
+    clip_pretrained: str        # e.g., "openai"
+    max_lpips: float
+    min_ssim: float
+    lpips_lambda: float
+    resize_max: int
+
+    def validate(self) -> None:
+        """Validate parameter ranges.
+
+        Raises:
+            ValueError: If any parameter is out of its allowed range.
+        """
+        if not (0.001 <= self.epsilon <= 0.1):
+            raise ValueError(f"epsilon must be in [0.001, 0.1], got {self.epsilon}")
+        if self.pgd_iterations < 1:
+            raise ValueError(f"pgd_iterations must be >= 1, got {self.pgd_iterations}")
+        if not (0.0 < self.max_lpips <= 0.5):
+            raise ValueError(f"max_lpips must be in (0, 0.5], got {self.max_lpips}")
+        if not (0.5 <= self.min_ssim <= 1.0):
+            raise ValueError(f"min_ssim must be in [0.5, 1.0], got {self.min_ssim}")
+
+
+@dataclass
+class VideoConfig:
+    """Configuration for the video cloaking engine."""
+    image_config: ImageConfig
+    audio_config: AudioConfig | None
+    temporal_warmstart: bool
+    max_frames: int | None
+    frame_skip: int
+
+    def validate(self) -> None:
+        """Validate parameter ranges.
+
+        Raises:
+            ValueError: If any parameter is out of its allowed range.
+        """
+        self.image_config.validate()
+        if self.audio_config is not None:
+            self.audio_config.validate()
+        if self.frame_skip < 1:
+            raise ValueError(f"frame_skip must be >= 1, got {self.frame_skip}")
+
+
 # ---------------------------------------------------------------------------
 # Strength profiles
 # ---------------------------------------------------------------------------
@@ -196,6 +249,66 @@ TABULAR_STRENGTH_PROFILES: dict[Strength, TabularConfig] = {
     ),
 }
 
+IMAGE_STRENGTH_PROFILES: dict[Strength, ImageConfig] = {
+    Strength.low: ImageConfig(
+        epsilon=2 / 255,
+        pgd_iterations=10,
+        pgd_alpha=0.5 / 255,
+        clip_model="ViT-B-32",
+        clip_pretrained="openai",
+        max_lpips=0.05,
+        min_ssim=0.97,
+        lpips_lambda=10.0,
+        resize_max=1024,
+    ),
+    Strength.medium: ImageConfig(
+        epsilon=8 / 255,
+        pgd_iterations=20,
+        pgd_alpha=2 / 255,
+        clip_model="ViT-B-32",
+        clip_pretrained="openai",
+        max_lpips=0.08,
+        min_ssim=0.95,
+        lpips_lambda=10.0,
+        resize_max=1024,
+    ),
+    Strength.high: ImageConfig(
+        epsilon=16 / 255,
+        pgd_iterations=40,
+        pgd_alpha=4 / 255,
+        clip_model="ViT-B-32",
+        clip_pretrained="openai",
+        max_lpips=0.12,
+        min_ssim=0.92,
+        lpips_lambda=10.0,
+        resize_max=1024,
+    ),
+}
+
+VIDEO_STRENGTH_PROFILES: dict[Strength, VideoConfig] = {
+    Strength.low: VideoConfig(
+        image_config=IMAGE_STRENGTH_PROFILES[Strength.low],
+        audio_config=AUDIO_STRENGTH_PROFILES[Strength.low],
+        temporal_warmstart=True,
+        max_frames=None,
+        frame_skip=1,
+    ),
+    Strength.medium: VideoConfig(
+        image_config=IMAGE_STRENGTH_PROFILES[Strength.medium],
+        audio_config=AUDIO_STRENGTH_PROFILES[Strength.medium],
+        temporal_warmstart=True,
+        max_frames=None,
+        frame_skip=1,
+    ),
+    Strength.high: VideoConfig(
+        image_config=IMAGE_STRENGTH_PROFILES[Strength.high],
+        audio_config=AUDIO_STRENGTH_PROFILES[Strength.high],
+        temporal_warmstart=True,
+        max_frames=None,
+        frame_skip=1,
+    ),
+}
+
 
 # ---------------------------------------------------------------------------
 # Metrics dataclasses
@@ -229,6 +342,29 @@ class TabularMetrics:
     categorical_swaps: int
 
 
+@dataclass
+class ImageMetrics:
+    """Quality metrics produced by the image cloaking engine."""
+    clip_cosine_similarity: float
+    lpips: float
+    ssim: float
+    perturbation_l_inf: float
+
+
+@dataclass
+class VideoMetrics:
+    """Quality metrics produced by the video cloaking engine."""
+    total_frames: int
+    processed_frames: int
+    mean_clip_cosine_similarity: float
+    mean_lpips: float
+    mean_ssim: float
+    min_ssim: float
+    max_lpips: float
+    audio_metrics: AudioMetrics | None
+    elapsed_seconds: float
+
+
 # ---------------------------------------------------------------------------
 # Result dataclass
 # ---------------------------------------------------------------------------
@@ -240,7 +376,7 @@ class CloakResult:
     output_path: Path
     modality: str
     strength: str
-    metrics: AudioMetrics | TextMetrics | TabularMetrics
+    metrics: AudioMetrics | TextMetrics | TabularMetrics | ImageMetrics | VideoMetrics
     elapsed_seconds: float
     success: bool
     warnings: list[str] = field(default_factory=list)
