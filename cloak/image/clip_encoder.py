@@ -118,6 +118,30 @@ class CLIPEncoder:
         )
         return (resized - mean) / std
 
+    def encode_text(self, text: str) -> torch.Tensor:
+        """Encode a text string to CLIP text embedding space.
+
+        Returns L2-normalized embedding tensor of shape ``(1, D)``.
+
+        Parameters
+        ----------
+        text:
+            A text string to encode.
+
+        Returns
+        -------
+        torch.Tensor
+            L2-normalized text embedding tensor of shape ``(1, D)``.
+        """
+        model = self._load_model()
+        import open_clip  # type: ignore[import-untyped]
+
+        tokenizer = open_clip.get_tokenizer(self.model_name)
+        tokens = tokenizer([text]).to(self._device)
+        with torch.no_grad():
+            text_features = model.encode_text(tokens)
+        return F.normalize(text_features.float(), dim=-1)
+
     def encode(self, image: torch.Tensor) -> torch.Tensor:
         """Encode image tensor to CLIP embedding space.
 

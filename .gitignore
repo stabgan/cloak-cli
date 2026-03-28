@@ -45,3 +45,9 @@ api_credentials.json
 
 # Kiro specs (workspace-level, not part of source)
 .kiro/
+
+# Demo output (generated files, may contain internal URLs in logs)
+demo/originals/
+demo/cloaked/
+demo/*.log
+demo/*_results.json

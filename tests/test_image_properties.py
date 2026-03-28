@@ -420,6 +420,12 @@ class _MockCLIPEncoder:
         emb = flat @ proj  # (B, 512) — differentiable
         return torch.nn.functional.normalize(emb, dim=-1)
 
+    def encode_text(self, text: str) -> torch.Tensor:
+        # Return a deterministic embedding based on text hash
+        gen = torch.Generator().manual_seed(hash(text) % (2**31))
+        emb = torch.randn(1, 512, generator=gen)
+        return torch.nn.functional.normalize(emb, dim=-1)
+
     def preprocess_tensor(self, image: torch.Tensor) -> torch.Tensor:
         return torch.nn.functional.interpolate(
             image, size=(224, 224), mode="bilinear", align_corners=False,
